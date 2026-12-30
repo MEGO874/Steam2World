@@ -1,6 +1,6 @@
-# Steam2World 0.1.0 review
+# Steam2World 0.1.1 review
 
-Scope covers the Fabric 26.4 client mod, its integrated server hooks and the two distribution variants. The local evidence and the remaining two-account test are described in the [network report](NETWORK.md) and [in-game checks](GAME.md).
+Scope covers the Fabric 26.4 client mod, its integrated server hooks and the single Windows x64 release JAR. The local evidence and the remaining two-account test are described in the [network report](NETWORK.md) and [in-game checks](GAME.md).
 
 ## Findings addressed
 
@@ -15,7 +15,8 @@ Scope covers the Fabric 26.4 client mod, its integrated server hooks and the two
 | Host permissions | Treating every user as a guest would change the owner's vanilla commands. | Restrict the level override to admitted guest UUIDs. Check the owner before, during and after play with commands both enabled and disabled. |
 | Shared AppID | Unrelated lobbies, stale prompts and host migration can confuse the user. | Filter advertised worlds and known invite mismatches. Recheck ownership, metadata, friendship and membership. Dismiss only the prompt that was shown. Ignore unrelated connection handles and late lobby completions that do not belong to this mod. |
 | Menus | Resizing the server list created duplicate buttons. Long notices could be clipped. | Reposition the existing button, wrap notices and expire action feedback. Test two widths, keyboard selection, cancellation and return navigation. |
-| Packaging | A public artifact could accidentally depend on test classes or include Valve binaries. | Use independent source sets and test the jar on a classpath without main output directories. Test default refusal and explicit Spacewar opt-in. |
+| Packaging | Development classpaths can conceal missing dependencies. | Check the release archive, run production Fabric with one JAR in `mods`, require all four modules to resolve from that JAR, then repeat with Fabric API installed. |
+| Native library | A damaged cache or another app's settings could prevent the first connection. | Pin the Win64 binary at build and load time. Reuse a verified file, repair a corrupt one and reject unexpected path types. Preserve a conflicting AppID file and test Retry. |
 
 ## Remaining constraints
 

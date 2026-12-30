@@ -44,7 +44,15 @@ public final class WorkerChecks {
                     case "close" -> null;
                     default -> throw new AssertionError("Unexpected Steam method " + method.getName());
                 });
-        try (var worker = new SteamWorker(path -> fake)) {
+        var offline = new AtomicBoolean(true);
+        try (var worker = new SteamWorker(path -> {
+            if (offline.get()) throw new SteamLibrary.Problem("steam_offline", "Test client offline");
+            return fake;
+        })) {
+            worker.start(root);
+            await(worker, SessionView.Phase.ERROR);
+            if (!"steam_offline".equals(worker.view().notice())) throw new AssertionError("Missing startup message");
+            offline.set(false);
             worker.start(root);
             await(worker, SessionView.Phase.IDLE);
             block.set(true);
@@ -64,7 +72,7 @@ public final class WorkerChecks {
         } finally {
             resume.countDown();
         }
-        System.out.println("PASS Steam shutdown with queued host and guest, clean restart");
+        System.out.println("PASS Steam offline startup, retry, shutdown with queued host and guest, clean restart");
     }
 
     private static void await(SteamWorker worker, SessionView.Phase expected) throws InterruptedException {

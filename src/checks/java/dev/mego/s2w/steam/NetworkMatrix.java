@@ -34,9 +34,9 @@ public final class NetworkMatrix {
     private final Pointer sockets;
     private final EventLoopGroup loop = new MultiThreadIoEventLoopGroup(1, LocalIoHandler.newFactory());
 
-    NetworkMatrix(NativeSteam steam, SteamApi api) {
+    NetworkMatrix(NativeSteam steam, SteamApi api, Path library) {
         this.steam = steam;
-        lab = Native.load(System.getProperty("s2w.steamApi"), LabApi.class);
+        lab = Native.load(library.toString(), LabApi.class);
         sockets = api.SteamAPI_SteamNetworkingSockets_SteamAPI_v013();
     }
 
@@ -223,7 +223,7 @@ public final class NetworkMatrix {
         try (var steam = NativeSteam.open(root);
              var writer = new PrintWriter(Files.newBufferedWriter(root.resolve("network.csv")))) {
             check(steam.status().appId() == 480, "Wrong AppID");
-            var matrix = new NetworkMatrix(steam, SteamLibrary.load(root));
+            var matrix = new NetworkMatrix(steam, SteamLibrary.load(root), SteamLibrary.libraryPath(root));
             try {
                 writer.println(HEADER);
                 if (args.length != 0) {

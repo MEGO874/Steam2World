@@ -14,11 +14,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
 
-/** Only the private test artifact contains Valve's Win64 redistributable. */
+/** The release carries the Win64 redistributable. Only the Steam menu needs native code. */
 public final class SteamLibrary {
-    static final int TEST_APP = 480;
+    static final int SPACEWAR = 480;
     static final String DLL_HASH = "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d";
-    static final String LOCAL_LIBRARY = "config/s2w/steam_api64.dll";
     private static final String RESOURCE = "/s2w-native/win64/steam_api64.dll";
     private static final int MAX_LIBRARY_BYTES = 1024 * 1024;
 
@@ -37,10 +36,6 @@ public final class SteamLibrary {
 
     private SteamLibrary() {}
 
-    static boolean testing() {
-        return SteamLibrary.class.getResource(RESOURCE) != null || Boolean.getBoolean("s2w.spacewar");
-    }
-
     static void validate(byte[] data) throws IOException {
         try {
             var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
@@ -56,26 +51,56 @@ public final class SteamLibrary {
         return bytes;
     }
 
-    private static Path locate(Path gameDir) throws IOException {
-        String explicit = System.getProperty("s2w.steamApi");
-        if (explicit != null) return Path.of(explicit);
-        try (InputStream stream = SteamLibrary.class.getResourceAsStream(RESOURCE)) {
-            if (stream == null) return gameDir.resolve(LOCAL_LIBRARY);
-            Path dir = gameDir.resolve(".s2w").resolve(DLL_HASH.substring(0, 16));
-            Files.createDirectories(dir);
-            Path dll = dir.resolve("steam_api64.dll");
-            if (Files.notExists(dll, LinkOption.NOFOLLOW_LINKS)) {
-                byte[] data = read(stream);
-                Path tmp = Files.createTempFile(dir, "steam_api64-", ".part");
-                try {
-                    Files.write(tmp, data);
-                    Files.move(tmp, dll);
-                } finally {
-                    Files.deleteIfExists(tmp);
-                }
-            }
-            return dll;
+    private static Path cacheDirectory(Path parent, String name) throws IOException {
+        Path dir = parent.resolve(name);
+        try {
+            Files.createDirectory(dir);
+        } catch (FileAlreadyExistsException exists) {
+            if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS))
+                throw new Problem("dll", "Invalid Steam2World cache directory: " + name);
         }
+        return dir;
+    }
+
+    private static boolean verified(Path dll) throws IOException {
+        if (Files.notExists(dll, LinkOption.NOFOLLOW_LINKS)) return false;
+        if (!Files.isRegularFile(dll, LinkOption.NOFOLLOW_LINKS))
+            throw new Problem("dll", "Expected a regular file in the Steam2World cache");
+        try (var input = Files.newInputStream(dll, LinkOption.NOFOLLOW_LINKS)) {
+            read(input);
+            return true;
+        } catch (Problem wrongHash) {
+            return false;
+        }
+    }
+
+    static Path libraryPath(Path gameDir) throws IOException {
+        Path cache = cacheDirectory(gameDir.toAbsolutePath(), ".s2w");
+        Path dir = cacheDirectory(cache, DLL_HASH.substring(0, 16));
+        Path dll = dir.resolve("steam_api64.dll");
+        if (verified(dll)) return dll;
+
+        byte[] data;
+        try (InputStream input = SteamLibrary.class.getResourceAsStream(RESOURCE)) {
+            if (input == null) throw new Problem("dll", "Steamworks resource missing from the mod JAR");
+            data = read(input);
+        }
+        // Publish only complete files. Another game instance may have populated the same cache.
+        Path tmp = Files.createTempFile(dir, "steam_api64-", ".part");
+        try {
+            Files.write(tmp, data);
+            try {
+                Files.move(tmp, dll, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp, dll, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException failed) {
+            if (!verified(dll)) throw failed;
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        if (!verified(dll)) throw new Problem("dll", "Steamworks cache verification failed");
+        return dll;
     }
 
     static SteamApi load(Path gameDir) throws IOException {
@@ -83,16 +108,11 @@ public final class SteamLibrary {
             throw new Problem("platform", "Windows x64 required");
         Path dll;
         try {
-            dll = locate(gameDir);
-            if (!Files.isRegularFile(dll, LinkOption.NOFOLLOW_LINKS))
-                throw new Problem("dll", "Expected Steamworks 1.65 under " + LOCAL_LIBRARY);
-            try (var input = Files.newInputStream(dll, LinkOption.NOFOLLOW_LINKS)) {
-                read(input);
-            }
+            dll = libraryPath(gameDir);
         } catch (Problem known) {
             throw known;
         } catch (IOException | InvalidPathException e) {
-            var problem = new Problem("dll", "Cannot read Steamworks 1.65 library");
+            var problem = new Problem("dll", "Cannot prepare the Steam2World native cache: " + e.getClass().getSimpleName());
             problem.initCause(e);
             throw problem;
         }
@@ -100,19 +120,23 @@ public final class SteamLibrary {
                 Map.of(Library.OPTION_STRING_ENCODING, StandardCharsets.UTF_8.name()));
     }
 
-    static int expectedApp() throws IOException {
-        if (testing()) return TEST_APP;
-        int id = Integer.getInteger("s2w.appId", 0);
-        if (id <= 0 || id == TEST_APP)
-            throw new Problem("app_setup", "Configure an approved s2w.appId, or explicitly opt into the Spacewar test");
-        return id;
+    static int expectedApp() throws Problem {
+        String override = System.getProperty("s2w.appId");
+        if (override == null) return SPACEWAR;
+        try {
+            int id = Integer.parseInt(override);
+            if (id > 0) return id;
+        } catch (NumberFormatException ignored) {
+            // Fail closed when an explicit developer override is malformed.
+        }
+        throw new Problem("app_setup", "Invalid s2w.appId");
     }
 
     /** Steam reads its development hint from the working directory. Never replace someone else's file. */
-    static Hint hint(Path workingDir, boolean test) throws IOException {
-        if (!test) return () -> {};
+    static Hint hint(Path workingDir, int app) throws IOException {
+        if (app != SPACEWAR) return () -> {};
         Path hint = workingDir.resolve("steam_appid.txt");
-        String id = Integer.toString(TEST_APP);
+        String id = Integer.toString(app);
         try {
             Files.writeString(hint, id, StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW);
         } catch (FileAlreadyExistsException exists) {

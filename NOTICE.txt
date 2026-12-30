@@ -1,0 +1,13 @@
+Steam2World by MEGO
+
+This distribution includes Valve's unmodified steam_api64.dll from the Win64
+redistributable directory of Steamworks SDK 1.65. Copyright Valve Corporation.
+Steam and the Steam logo are trademarks of Valve Corporation. Spacewar (480)
+is used for testing. Valve does not sponsor or endorse Steam2World.
+
+Fabric API modules are copyright the FabricMC contributors and distributed
+under Apache License 2.0. Each nested JAR contains its own license.
+https://github.com/FabricMC/fabric
+
+Steam2World is an unofficial Minecraft mod. It is not approved by or associated
+with Mojang or Microsoft.

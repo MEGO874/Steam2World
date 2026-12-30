@@ -39,7 +39,7 @@ public final class NativeSteam implements Steam {
         boolean initialized = false;
         try {
             try (var error = new Memory(1024);
-                 var hint = SteamLibrary.hint(Path.of("").toAbsolutePath(), SteamLibrary.testing())) {
+                 var hint = SteamLibrary.hint(Path.of("").toAbsolutePath(), app)) {
                 error.clear();
                 int init = api.SteamAPI_InitFlat(error);
                 if (init != 0) throw new SteamLibrary.Problem(init == 2 ? "steam_offline" : "steam_error",

@@ -1,5 +1,6 @@
 import groovy.json.JsonSlurper
 import java.util.zip.ZipFile
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -12,23 +13,61 @@ version = project.mod_version
 group = project.maven_group
 base.archivesName = "steam2world-fabric-${minecraft_version}"
 
+// Only the modules used by Steam2World ship as nested Fabric mods.
+def fabricModules = [
+    'fabric-api-base': '2.1.2+59cb0b3b72',
+    'fabric-lifecycle-events-v1': '4.1.15+766e951b72',
+    'fabric-screen-api-v1': '6.0.8+766e951b72',
+    'fabric-resource-loader-v1': '3.1.8+3a27814372'
+]
+def steamRevision = 'df2baabf574a738ef1ea90a7e89339107fc0a279'
+def steamHash = 'e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d'
+def nativePath = 's2w-native/win64'
+def sha256 = { bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+
 repositories {
     mavenCentral()
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'SteamworksRedistributable'
+                url = uri('https://raw.githubusercontent.com/rlabrecque/SteamworksSDK/')
+                patternLayout { artifact('[revision]/redistributable_bin/win64/[artifact].[ext]') }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('steamworks', 'steam_api64') }
+    }
 }
 
 configurations {
-    kitApi {
+    steamRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+    qaFullApi {
         canBeConsumed = false
         canBeResolved = true
         transitive = false
     }
 }
 
+def localSteam = providers.gradleProperty('steamDll').map { file(it) }.orElse(file('local/steamworks/steam_api64.dll'))
 dependencies {
-    kitApi "net.fabricmc.fabric-api:fabric-api:$fabric_version"
     minecraft "com.mojang:minecraft:$minecraft_version"
     implementation "net.fabricmc:fabric-loader:$loader_version"
-    implementation "net.fabricmc.fabric-api:fabric-api:$fabric_version"
+    fabricModules.each { id, ver ->
+        def module = "net.fabricmc.fabric-api:$id:$ver"
+        implementation(module) { transitive = false }
+        include(module)
+    }
+    qaFullApi "net.fabricmc.fabric-api:fabric-api:$fabric_version"
+    if (project.hasProperty('steamDll') || localSteam.get().isFile()) {
+        steamRuntime files(localSteam)
+    } else {
+        steamRuntime "steamworks:steam_api64:${steamRevision}@dll"
+    }
 }
 
 java {
@@ -42,7 +81,18 @@ tasks.withType(JavaCompile).configureEach {
 
 def modVersion = version.toString()
 def gameVersion = project.minecraft_version
+def redistributable = configurations.steamRuntime
 processResources {
+    from('NOTICE.txt')
+    from(redistributable) {
+        into nativePath
+        rename { 'steam_api64.dll' }
+    }
+    doFirst {
+        if (sha256(redistributable.singleFile.bytes) != steamHash)
+            throw new GradleException('Unexpected Steamworks 1.65 Win64 redistributable checksum')
+    }
+    inputs.property 'steamHash', steamHash
     inputs.property 'version', modVersion
     filesMatching('fabric.mod.json') {
         expand(version: modVersion)
@@ -78,8 +128,14 @@ tasks.register('verifyPublicJar') {
     doLast {
         new ZipFile(publicJar.get().asFile).withCloseable { zip ->
             def names = zip.entries().toList().findAll { !it.directory }.collect { it.name }
+            def nested = fabricModules.collect { id, ver -> "META-INF/jars/${id}-${ver}.jar".toString() }
+            def nativeFile = nativePath + '/steam_api64.dll'
+            if (names.size() != names.toSet().size() || !names.containsAll(nested + [nativeFile, 'NOTICE.txt']))
+                throw new GradleException('Missing or duplicate release entries')
+            def binary = { String name -> zip.getInputStream(zip.getEntry(name)).withCloseable { it.bytes } }
+            if (sha256(binary(nativeFile)) != steamHash) throw new GradleException('Bad embedded Steamworks checksum')
             def invalid = names.findAll { name ->
-                !(name in ['META-INF/MANIFEST.MF', 'fabric.mod.json', 's2w.mixins.json',
+                !(name in nested || name in [nativeFile, 'NOTICE.txt', 'META-INF/MANIFEST.MF', 'fabric.mod.json', 's2w.mixins.json',
                             'assets/s2w/lang/en_us.json', 'assets/s2w/lang/ru_ru.json'] ||
                         (name.startsWith('dev/mego/s2w/') && name.endsWith('.class') &&
                                 !(name =~ /\/qa\/|Checks|QaWire|NativeSmoke|SelfTest|NetworkMatrix/)))
@@ -93,82 +149,40 @@ tasks.register('verifyPublicJar') {
             def meta = json('fabric.mod.json')
             if (meta.version != modVersion || meta.id != 's2w' || meta.depends.minecraft != gameVersion ||
                     !names.contains('dev/mego/s2w/S2wClient.class')) throw new GradleException('Incorrect mod metadata')
+            if (meta.jars*.file.sort() != nested.sort() || meta.depends.containsKey('fabric-api') ||
+                    !meta.depends.keySet().containsAll(fabricModules.keySet()))
+                throw new GradleException('Incorrect Fabric module dependencies')
             def en = json('assets/s2w/lang/en_us.json')
             def ru = json('assets/s2w/lang/ru_ru.json')
             if (en.keySet() != ru.keySet() || en.any { key, value ->
                 !value || !ru[key] || value.count('%s') != ru[key].count('%s')
             }) throw new GradleException('Mismatched translations')
-            println "PASS public jar, Fabric metadata and ${en.size()} translation pairs"
+            println "PASS single jar, embedded Steamworks, ${nested.size()} Fabric modules and ${en.size()} translation pairs"
         }
     }
 }
 check.dependsOn verifyPublicJar
 
-def steamDll = providers.gradleProperty('steamDll')
-        .map { file(it) }.orElse(layout.projectDirectory.file('local/steamworks/steam_api64.dll').asFile)
-
-tasks.register('steamSmoke', JavaExec) {
-    dependsOn checksClasses
-    classpath = sourceSets.checks.runtimeClasspath
-    mainClass = 'dev.mego.s2w.steam.NativeSmoke'
-    jvmArgs '--enable-native-access=ALL-UNNAMED', '-Ds2w.spacewar=true'
-    if (project.hasProperty('abiOnly')) args 'abi'
-    doFirst {
-        workingDir = layout.buildDirectory.dir('steamSmoke').get().asFile
-        workingDir.mkdirs()
-        systemProperty 's2w.steamApi', steamDll.get().absolutePath
-    }
-}
-
-tasks.register('spacewarJar', Jar) {
-    dependsOn classes
-    archiveClassifier = 'spacewar-win64'
-    from sourceSets.main.output
-    from(steamDll) {
-        into 's2w-native/win64'
-        rename { 'steam_api64.dll' }
-    }
-    doFirst {
-        if (!steamDll.get().isFile()) throw new GradleException('Supply Steamworks 1.65 steam_api64.dll with -PsteamDll=... or put it under local/steamworks/')
-        def hash = java.security.MessageDigest.getInstance('SHA-256').digest(steamDll.get().bytes).encodeHex().toString()
-        if (hash != 'e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d') {
-            throw new GradleException('Unexpected Steamworks 1.65 x64 redistributable')
-        }
-    }
-}
-
-// Test either jar on its own, without build/classes or explicit paths to the SDK.
-def publicQa = project.hasProperty('publicQa')
-def qaArtifact = publicQa ? tasks.jar : tasks.spacewarJar
-def stageLocalLibrary = { File instance ->
-    def target = new File(instance, 'config/s2w/steam_api64.dll')
-    target.parentFile.mkdirs()
-    Files.copy(steamDll.get().toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-}
+// Load the same resource and classes that ship to players.
+def packagedChecks = files(publicJar, sourceSets.checks.output, configurations.runtimeClasspath)
 tasks.register('packagedSmoke', JavaExec) {
-    dependsOn checksClasses, qaArtifact
-    classpath = files(qaArtifact.archiveFile, sourceSets.checks.output, configurations.runtimeClasspath)
+    dependsOn checksClasses, verifyPublicJar
+    classpath = packagedChecks
     mainClass = 'dev.mego.s2w.steam.NativeSmoke'
-    jvmArgs '--enable-native-access=ALL-UNNAMED'
     if (project.hasProperty('abiOnly')) args 'abi'
     if (project.hasProperty('testDial')) args 'dial'
     doFirst {
-        workingDir = layout.buildDirectory.dir(publicQa ? 'publicSmoke' : 'packagedSmoke').get().asFile
+        workingDir = layout.buildDirectory.dir('packagedSmoke').get().asFile
         workingDir.mkdirs()
-        if (publicQa) {
-            stageLocalLibrary(workingDir)
-            systemProperty 's2w.spacewar', true
-            systemProperty 's2w.qaPublic', true
-        }
     }
 }
 
 // Optional loopback matrix. The Rust lab has no external network targets or virtual interfaces.
 tasks.register('networkMatrix', JavaExec) {
-    dependsOn checksClasses
-    classpath = sourceSets.checks.runtimeClasspath
+    dependsOn checksClasses, verifyPublicJar
+    classpath = packagedChecks
     mainClass = 'dev.mego.s2w.steam.NetworkMatrix'
-    jvmArgs '--enable-native-access=ALL-UNNAMED', '-Ds2w.spacewar=true'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
     def paths = providers.gradleProperty('cases').orNull
     if (paths) args paths.split(',')
     def mtu = providers.gradleProperty('testMtu').orNull
@@ -178,24 +192,13 @@ tasks.register('networkMatrix', JavaExec) {
         if (!lab.isFile()) throw new GradleException('Build qa/network/Cargo.toml with --release first')
         workingDir = layout.buildDirectory.dir('networkMatrix').get().asFile
         workingDir.mkdirs()
-        systemProperty 's2w.steamApi', steamDll.get().absolutePath
         systemProperty 's2w.netlab', lab.absolutePath
     }
 }
 
-// Private development kit only. The public jar task never packages Valve libraries.
-tasks.register('spacewarKit', Zip) {
-    dependsOn spacewarJar
-    archiveClassifier = 'spacewar-win64-kit'
-    destinationDirectory = layout.buildDirectory.dir('libs')
-    from(tasks.spacewarJar.archiveFile) { into 'mods' }
-    from(configurations.kitApi) { into 'mods' }
-    from({ zipTree(configurations.kitApi.singleFile) }) { include 'LICENSE-fabric-api' }
-    from('docs/INSTALL-RU.txt')
-}
-tasks.register('distSpacewar', Copy) {
-    dependsOn check, spacewarKit
-    from tasks.spacewarJar.archiveFile, tasks.spacewarKit.archiveFile
+tasks.register('dist', Copy) {
+    dependsOn check
+    from publicJar
     from 'docs/INSTALL-RU.txt'
     into 'dist'
 }
@@ -217,7 +220,8 @@ def harness = tasks.register('qaJar', Jar) {
 }
 if (role != null) {
     def qaRole = role
-    def packaged = publicQa || project.hasProperty('packagedQa')
+    def withApi = project.hasProperty('withApiQa')
+    def conflict = project.hasProperty('conflictQa') && role == 'ui'
     def cut = project.hasProperty('cutQa')
     def hostEnd = providers.gradleProperty('hostEnd').getOrElse('')
     if (!(hostEnd in ['', 'kick', 'close']) || (cut && hostEnd))
@@ -226,54 +230,53 @@ if (role != null) {
     def language = project.hasProperty('englishQa') ? 'en_us' : 'ru_ru'
     def commands = project.hasProperty('commandsQa')
     def runId = UUID.randomUUID().toString()
-    def artifacts = [harness.get().archiveFile.get().asFile.absolutePath]
-    if (packaged) artifacts.add(qaArtifact.archiveFile.get().asFile.absolutePath)
-    def qaRoot = layout.buildDirectory.dir('qa').get().asFile
-    loom {
-        runs {
-            client {
-                runDir "build/qa/$qaRole"
-                vmArg "-Dfabric.addMods=${artifacts.join(File.pathSeparator)}"
-                vmArg "-Ds2w.qaRun=$runId"
-                vmArg "-Ds2w.qaPackaged=$packaged"
-                vmArg "-Ds2w.qaPublic=$publicQa"
-                if (publicQa && qaRole != 'ui') vmArg '-Ds2w.spacewar=true'
-                vmArg "-Ds2w.qaCut=$cut"
-                vmArg "-Ds2w.qaHostEnd=$hostEnd"
-                vmArg "-Ds2w.qaCompact=$compact"
-                vmArg "-Ds2w.qaCommands=$commands"
-                vmArg "-Ds2w.qaRole=$qaRole"
-                vmArg "-Ds2w.qaRoot=${qaRoot.absolutePath}"
-                if (!packaged) {
-                    vmArg "-Ds2w.spacewar=true"
-                    vmArg "-Ds2w.steamApi=${steamDll.get().absolutePath}"
-                }
-                vmArg '-Xmx1750m'
-                vmArg '-XX:ActiveProcessorCount=4'
-                vmArg '--enable-native-access=ALL-UNNAMED'
-                programArgs '--username', "S2w${qaRole.capitalize()}", '--width', (compact ? '648' : '960'), '--height', (compact ? '486' : '540')
+    def folder = withApi ? 'qa/with-api' : (conflict ? 'qa/conflict' : 'qa')
+    def qaRoot = layout.buildDirectory.dir(folder).get().asFile
+    def instance = new File(qaRoot, qaRole)
+    def modFolder = new File(instance, 'mods')
+    def extraApi = configurations.qaFullApi
+    def qaJar = harness.get().archiveFile
+    def assets = new File(gradle.gradleUserHomeDir, 'caches/fabric-loom/assets')
+    // Run Knot directly in production mode. Loom's regular development classpath
+    // exposes loose mods and can conceal a missing nested dependency.
+    def clientTask = tasks.named('runClient')
+    tasks.register('qaClient', JavaExec) {
+        def launchFiles = clientTask.get().classpath.files - sourceSets.main.output.files
+        def runtime = launchFiles.findAll { !it.absolutePath.contains('net.fabricmc.fabric-api') }
+        dependsOn harness, verifyPublicJar, 'downloadAssets'
+        mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
+        classpath = files(runtime)
+        workingDir = instance
+        maxHeapSize = '1750m'
+        jvmArgs '-XX:ActiveProcessorCount=4'
+        systemProperty 'fabric.addMods', qaJar.get().asFile.absolutePath
+        systemProperty 's2w.qaRun', runId
+        systemProperty 's2w.qaWithApi', withApi
+        systemProperty 's2w.qaConflict', conflict
+        systemProperty 's2w.qaLanguage', language
+        systemProperty 's2w.qaCut', cut
+        systemProperty 's2w.qaHostEnd', hostEnd
+        systemProperty 's2w.qaCompact', compact
+        systemProperty 's2w.qaCommands', commands
+        systemProperty 's2w.qaRole', qaRole
+        systemProperty 's2w.qaRoot', qaRoot.absolutePath
+        args '--username', "S2w${qaRole.capitalize()}", '--accessToken', '0', '--version', gameVersion,
+                '--gameDir', instance.absolutePath, '--assetsDir', assets.absolutePath, '--assetIndex', '26.4-36',
+                '--width', (compact ? '648' : '960'), '--height', (compact ? '486' : '540')
+        doFirst {
+            modFolder.mkdirs()
+            def artifacts = [publicJar.get().asFile]
+            if (withApi) artifacts.add(extraApi.singleFile)
+            artifacts.each { artifact ->
+                Files.copy(artifact.toPath(), new File(modFolder, artifact.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
-        }
-    }
-    tasks.named('runClient') {
-        dependsOn harness
-        if (packaged) {
-            dependsOn qaArtifact
-            // Snapshot the resolved classpath first to avoid a self-referential FileCollection.
-            dependsOn classes
-            def original = classpath.files.toList()
-            setClasspath(project.files(original - sourceSets.main.output.files.toList()))
+            if (modFolder.list().sort() != artifacts*.name.sort()) throw new GradleException('Unexpected mods in QA instance')
+            new File(instance,'options.txt').text = "onboardAccessibility:false\ntutorialStep:none\njoinedFirstServer:true\nlang:${language}\nrenderDistance:3\nsimulationDistance:5\nguiScale:2\npauseOnLostFocus:false\nmaxFps:40\nenableVsync:false\n"
         }
         doLast {
-            def result = new File(qaRoot, "$qaRole/s2w-qa-result")
+            def result = new File(instance, 's2w-qa-result')
             if (!result.isFile() || result.text.trim() != runId)
-                throw new GradleException("QA $qaRole did not pass. See build/qa/$qaRole/logs/latest.log")
-        }
-        doFirst {
-            def instance = new File(qaRoot, qaRole)
-            instance.mkdirs()
-            if (publicQa) stageLocalLibrary(instance)
-            new File(instance,'options.txt').text = "onboardAccessibility:false\ntutorialStep:none\njoinedFirstServer:true\nlang:${language}\nrenderDistance:3\nsimulationDistance:5\nguiScale:2\npauseOnLostFocus:false\nmaxFps:40\nenableVsync:false\n"
+                throw new GradleException("QA $qaRole did not pass. See ${instance}/logs/latest.log")
         }
     }
 }

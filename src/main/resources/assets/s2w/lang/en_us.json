@@ -38,7 +38,7 @@
   "s2w.status.protocol": "Incompatible Steam2World protocol",
   "s2w.status.steam_offline": "Start Steam and sign in online",
   "s2w.status.steam_error": "Steamworks error. See latest.log for details",
-  "s2w.status.dll": "Check the Steamworks 1.65 library at config/s2w/steam_api64.dll.",
+  "s2w.status.dll": "Couldn’t load the Steam library. Check the mod JAR and access to the game folder.",
   "s2w.status.appid": "A conflicting steam_appid.txt exists in the game folder",
   "s2w.status.lobby_error": "Lobby unavailable. Ask for a new invite.",
   "s2w.status.relay_error": "Steam relay connection failed",
@@ -70,5 +70,5 @@
   "s2w.invitation": "World invitation",
   "s2w.invited_by": "%s invited you to a world on Steam. Join now?",
   "s2w.status.platform": "Steam2World requires Windows x64 and 64-bit Java.",
-  "s2w.status.app_setup": "Follow the setup instructions in the Steam2World README to connect."
+  "s2w.status.app_setup": "Wrong AppID. Start Minecraft from the launcher without the s2w.appId option."
 }

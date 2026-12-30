@@ -1,35 +1,35 @@
-# Building and testing Steam2World
+# Building Steam2World
 
-Use JDK 25 and the included Gradle 9.8.2 wrapper. Fabric Loom downloads the Minecraft 26.4 libraries, Fabric Loader 0.20.1 and Fabric API 0.169.4+26.4 on the first run. Build and run the Java checks without Steam or a native SDK.
+To play, [download the JAR](https://github.com/MEGO874/Steam2World/releases/download/v0.1.1/steam2world-fabric-26.4-0.1.1.jar) and put it in `mods`. The steps below are for building and testing the mod.
+
+## Build
+
+Use JDK 25 and the included Gradle wrapper. The first build needs network access. The Java checks run without a signed-in Steam client.
 
 ```powershell
 .\gradlew.bat clean build compileQaJava --warning-mode fail
 ```
 
-The public file is `build/libs/steam2world-fabric-26.4-0.1.0.jar`. The `check` task runs `selfTest` and `verifyPublicJar`. It checks admission, cancellation, saved identities, flow control, callbacks, error mapping, artifact contents and language files. No native code or test entrypoints are included in this JAR.
+The output is `build/libs/steam2world-fabric-26.4-0.1.1.jar`. Run `.\gradlew.bat dist` to copy the checked file and the [Russian guide](INSTALL-RU.txt) into `dist`.
 
-## Using the public JAR on Windows x64
+Fabric Loom nests the base, lifecycle, resource loader and screen modules from Fabric API 0.169.4+26.4. Fabric Loader resolves the [nested JARs](https://docs.fabricmc.net/develop/loom/options) alongside an existing Fabric API installation. The independent QA harness, Steam tests and network helper stay out of the release.
 
-1. Put the mod and [Fabric API](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.4%2B26.4/) into `mods` in a separate Fabric 26.4 instance. Both players need matching versions. Back up the host's world first.
-2. Use a copy of [Steamworks SDK 1.65](https://partner.steamgames.com/doc/sdk) that you are authorized to use. Copy `redistributable_bin/win64/steam_api64.dll` into the instance as `config/s2w/steam_api64.dll`. The mod checks SHA-256 against `e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d` before loading it. A custom location can be specified with `-Ds2w.steamApi=<absolute-path>`.
-3. For a private [Spacewar](https://partner.steamgames.com/doc/sdk/api/example?l=english) test, set the JVM option `-Ds2w.spacewar=true` in that instance. Start Steam first. Your Steam status may show Spacewar until the game closes. The mod creates a temporary `steam_appid.txt` only for that test and refuses to overwrite a conflicting file.
-4. For a Steamworks project with its own authorized AppID, launch in that Steam application context and pass `-Ds2w.appId=<your-id>` for verification. Keep `s2w.spacewar` off. This mode has not been field-tested. The property alone cannot grant access to the app or the relay network.
+## Steam runtime
 
-Steam calls go through JNA provided by the game. Java 25 may print a restricted native access warning. See [Oracle's native access documentation](https://docs.oracle.com/en/java/javase/25/core/restricted-methods.html) before changing launcher-wide settings.
+Gradle fetches one Win64 redistributable from a [pinned Steamworks SDK 1.65 mirror](https://github.com/rlabrecque/SteamworksSDK/tree/df2baabf574a738ef1ea90a7e89339107fc0a279/redistributable_bin/win64). An existing `local/steamworks/steam_api64.dll` or `-PsteamDll=<path>` can supply the same bytes for an offline build. The expected SHA-256 is `e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d`. Gradle checks the library before packaging and inside the release. The Win64 binary is distributed with the mod under [Valve's SDK license, section 1.1(b)](https://partner.steamgames.com/documentation/sdk_access_agreement/?l=english). See [NOTICE.txt](../NOTICE.txt) for third-party notices.
 
-## Local development only
+At the first use of the Steam menu the mod verifies the library, extracts it under `.s2w` in the instance and loads it through Minecraft's JNA. It reuses a valid cached file and repairs a damaged one from the JAR. Steam2World loads the bundled file without a runtime download. Java 25 may log a [native access warning](https://docs.oracle.com/en/java/javase/25/core/restricted-methods.html). No JVM flag is needed on the tested runtime.
 
-Place the same SDK library at `local/steamworks/steam_api64.dll` in the repository or pass `"-PsteamDll=C:\path\to\steam_api64.dll"`. Start a signed-in Steam client to run the live smoke checks.
+This preview defaults to [Spacewar](https://partner.steamgames.com/doc/sdk/api/example?l=english) (480). The mod creates a temporary `steam_appid.txt` in the working directory during initialization. It preserves existing files and stops on a conflicting ID. Developers with an authorized Steam application can set `-Ds2w.appId=<id>` to check their existing launch context. This override cannot grant [relay access](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay?l=english).
+
+## Verify the package
 
 ```powershell
-.\gradlew.bat packagedSmoke -PpublicQa -PtestDial
+.\gradlew.bat packagedSmoke -PabiOnly
 .\gradlew.bat packagedSmoke -PtestDial
-.\gradlew.bat distSpacewar
 ```
 
-The first smoke test loads the public JAR with the library staged in the test instance. The second uses the private `spacewar-win64` JAR, which embeds the checked DLL and opts into AppID 480. The tests create a private lobby and connect only to the current Steam account. Use `-PabiOnly` instead of `-PtestDial` to check symbols and layouts without starting a Steam session.
-
-`distSpacewar` produces a private Windows test kit in `dist` with [Russian instructions](INSTALL-RU.txt). Do not attach the private kit or DLL to a public release. The [Steamworks overview](https://partner.steamgames.com/doc/sdk/api?l=english) explains app initialization and development IDs. Valve describes eligibility for [Steam Datagram Relay](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay?l=english) separately.
+The first command checks DLL extraction, the exported functions and the SteamID layout on Windows x64. For the second, start Steam and sign in. It verifies AppID 480, a private lobby, relay readiness and a connection to the current account. It sends no invitations.
 
 ## Further checks
 

@@ -10,6 +10,8 @@ import dev.mego.s2w.minecraft.HostWorld;
 import dev.mego.s2w.steam.QaWire;
 import java.nio.file.*;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
@@ -36,7 +38,7 @@ public final class QaClient implements ClientModInitializer {
     public static volatile boolean preview;
     public static boolean guestPreview;
     public static boolean invitePreview;
-    private static final boolean PUBLIC = Boolean.getBoolean("s2w.qaPublic");
+    private static final boolean CONFLICT = Boolean.getBoolean("s2w.qaConflict");
     public static final String ROLE = System.getProperty("s2w.qaRole");
     static final Path ROOT = Path.of(System.getProperty("s2w.qaRoot"));
     private long start;
@@ -58,12 +60,24 @@ public final class QaClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         LOG.info("S2W QA started: {}", ROLE);
-        if (Boolean.getBoolean("s2w.qaPackaged")) {
-            if (!"jar".equals(S2wClient.class.getResource("S2wClient.class").getProtocol()) ||
-                    System.getProperty("s2w.steamApi") != null || Boolean.getBoolean("s2w.spacewar") != (PUBLIC && !"ui".equals(ROLE)))
-                throw new AssertionError("Not running the packaged mod");
-            LOG.info("PASS loaded S2W from a jar, public={}", PUBLIC);
+        var loader = FabricLoader.getInstance();
+        boolean withApi = Boolean.getBoolean("s2w.qaWithApi");
+        Path game = ROOT.resolve(ROLE);
+        var mod = loader.getModContainer("s2w").orElseThrow().getOrigin();
+        if (loader.isDevelopmentEnvironment() || mod.getKind() != ModOrigin.Kind.PATH ||
+                mod.getPaths().size() != 1 || !mod.getPaths().getFirst().getParent().equals(game.resolve("mods")) ||
+                !"jar".equals(S2wClient.class.getResource("S2wClient.class").getProtocol()) ||
+                Files.exists(game.resolve("config/s2w/steam_api64.dll")) || Files.exists(game.resolve("steam_appid.txt")) ||
+                System.getProperty("s2w.steamApi") != null || System.getProperty("s2w.appId") != null ||
+                System.getProperty("s2w.spacewar") != null || loader.isModLoaded("fabric-api") != withApi)
+            throw new AssertionError("Unexpected installation or developer override");
+        for (String id : new String[]{"fabric-api-base", "fabric-lifecycle-events-v1",
+                "fabric-screen-api-v1", "fabric-resource-loader-v1"}) {
+            var origin = loader.getModContainer(id).orElseThrow().getOrigin();
+            if (origin.getKind() != ModOrigin.Kind.NESTED || !withApi && !"s2w".equals(origin.getParentModId()))
+                throw new AssertionError(id + " is not nested");
         }
+        LOG.info("PASS production Fabric, S2W in mods, four nested dependencies, separate Fabric API={}", withApi);
         start = System.currentTimeMillis();
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             try {
@@ -206,26 +220,30 @@ public final class QaClient implements ClientModInitializer {
         if (stage == 0 && client.gui.screen() instanceof TitleScreen title) {
             if (Screens.getWidgets(title).stream().noneMatch(b -> b.getMessage().getString().equals("Steam") && b.active))
                 throw new AssertionError("Steam title button missing");
-            LOG.info("PASS Steam button in title screen");
+            String join = "ru_ru".equals(System.getProperty("s2w.qaLanguage")) ? "Войти" : "Join";
+            if (!join.equals(Component.translatable("s2w.join").getString())) throw new AssertionError("Missing translation");
+            LOG.info("PASS Steam button in title screen and translated resources");
             since = time;
             stage = 100;
         } else if (stage == 100 && time - since >= 2500) {
+            if (CONFLICT) Files.writeString(Path.of("steam_appid.txt"), "1234", StandardOpenOption.CREATE_NEW);
             capture(client, "title");
             stage = 101;
         } else if (stage == 101 && captured) {
             press(client, "Steam");
-            stage = PUBLIC ? 102 : 1;
+            stage = CONFLICT ? 102 : 1;
             since = time;
         } else if (stage == 102 && time - since > 1000) {
             var current = S2wClient.STEAM.view();
-            if (current.phase() != SessionView.Phase.ERROR || !"app_setup".equals(current.notice()))
-                throw new AssertionError("Public jar defaulted to Spacewar or failed with the wrong message");
-            capture(client, "setup");
+            if (current.phase() != SessionView.Phase.ERROR || !"appid".equals(current.notice()) ||
+                    !"1234".equals(Files.readString(Path.of("steam_appid.txt"))))
+                throw new AssertionError("Conflicting app ID not preserved");
+            capture(client, "conflict");
             stage = 103;
         } else if (stage == 103 && captured) {
-            System.setProperty("s2w.spacewar", "true");
+            Files.delete(Path.of("steam_appid.txt"));
             press(client, Component.translatable("s2w.retry").getString());
-            LOG.info("PASS public jar requires explicit test mode and supports retry");
+            LOG.info("PASS existing Steam hint preserved, retry requested");
             stage = 1;
             since = time;
         } else if (stage == 1 && time - since > 3000) {
@@ -233,7 +251,8 @@ public final class QaClient implements ClientModInitializer {
             if (view.phase() == SessionView.Phase.STARTING || view.relay() != 100 && time - since < 15000) return;
             if (view.phase() != SessionView.Phase.IDLE || view.appId() != 480 ||
                     view.relay() != 100 || view.auth() != 100) throw new AssertionError(view.notice());
-            LOG.info("UI phase {} / {} / AppID {}", view.phase(), view.notice(), view.appId());
+            if (Files.exists(Path.of("steam_appid.txt"))) throw new AssertionError("AppID hint left behind");
+            LOG.info("PASS default AppID 480, SDR and authentication ready, temporary hint removed");
             since = time;
             stage = 10;
         } else if (stage == 10 && time - since > 500) {

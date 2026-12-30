@@ -1,4 +1,4 @@
-# Steam2World 0.1.0
+# Steam2World 0.1.1
 
 **MEGO** · `dev.mego.s2w` · Fabric 26.4 · Windows x64 · 30 декабря 2026 г.
 
@@ -8,7 +8,7 @@
 
 В [игровых проверках](docs/testing/GAME.md) работали два клиента Minecraft и один реальный Steam-аккаунт. На стенде проверены лобби, соединение с собственным SteamID, загрузка мира, права, сохранение вещей, отключение и повторный вход. Соединение двух разных учётных записей через интернет ещё предстоит проверить. Полная [сетевая матрица](docs/testing/NETWORK.md) описывает, где использовались реальные сокеты, а где моделировались условия.
 
-Публичный JAR предназначен для технической проверки. Для собственного релиза в Steam понадобятся подходящий AppID и согласованный доступ к инфраструктуре Valve. [Условия Steam Datagram Relay](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay?l=english) ограничивают доступ играми, распространяемыми через Steam. [Spacewar 480](https://partner.steamgames.com/doc/sdk/api/example?l=english) служит примером для разработки.
+У обоих игроков в папке `mods` достаточно одного JAR для Fabric 26.4. Он содержит необходимые модули Fabric API и библиотеку Steamworks для Windows x64. При открытии меню мод автоматически использует тестовый AppID 480. Для собственного релиза в Steam понадобятся подходящий AppID и согласованный доступ к инфраструктуре Valve. [Условия Steam Datagram Relay](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay?l=english) ограничивают доступ играми, распространяемыми через Steam. [Spacewar 480](https://partner.steamgames.com/doc/sdk/api/example?l=english) служит примером для разработки.
 
 ## 1. Интеграция со Steam
 
@@ -16,7 +16,7 @@
 
 | Компонент | Назначение |
 |---|---|
-| [SteamLibrary](src/main/java/dev/mego/s2w/steam/SteamLibrary.java) | Проверяет платформу, AppID и SHA-256 локальной библиотеки. Создаёт временную подсказку для Steam только в режиме тестирования. |
+| [SteamLibrary](src/main/java/dev/mego/s2w/steam/SteamLibrary.java) | Проверяет платформу и SHA-256 встроенной библиотеки. Сохраняет её в `.s2w`, повторно проверяет перед загрузкой и восстанавливает повреждённую копию. Для AppID 480 временно создаёт `steam_appid.txt`, не перезаписывая чужой файл. |
 | [NativeSteam](src/main/java/dev/mego/s2w/steam/NativeSteam.java) | Вызывает плоский C API Steamworks 1.65 через JNA из поставки игры. Проверяет размеры сообщений и освобождает нативную память. |
 | [SessionEngine](src/main/java/dev/mego/s2w/session/SessionEngine.java) | Сопоставляет асинхронные результаты с запросами, проверяет доступ, отслеживает таймауты и закрывает каналы. |
 | [S2wChannel](src/main/java/dev/mego/s2w/transport/S2wChannel.java) | Передаёт упорядоченный поток байтов между Steam и сетью Minecraft. |
@@ -36,7 +36,7 @@ JNA позволяет обойтись без собственного C++-мо
 
 ## 2. Сетевой слой Minecraft
 
-Проект использует Java 25, Fabric Loader 0.20.1, [Fabric API 0.169.4+26.4](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.4%2B26.4/) и Loom 1.19.7. Загрузчик устанавливает мод только на клиент. Там же живёт встроенный сервер хоста. Обычные [пользовательские пакеты Fabric](https://docs.fabricmc.net/develop/networking) предполагают уже установленное соединение. Здесь нужен транспорт с момента рукопожатия.
+Проект использует Java 25, Fabric Loader 0.20.1, четыре вложенных модуля [Fabric API 0.169.4+26.4](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.4%2B26.4/) и Loom 1.19.7. Загрузчик устанавливает мод только на клиент. Там же живёт встроенный сервер хоста. Обычные [пользовательские пакеты Fabric](https://docs.fabricmc.net/develop/networking) предполагают уже установленное соединение. Здесь нужен транспорт с момента рукопожатия.
 
 ```text
 Minecraft гостя   ↔ Connection ↔ S2wChannel ↔ Steam Networking Sockets

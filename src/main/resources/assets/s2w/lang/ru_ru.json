@@ -38,7 +38,7 @@
   "s2w.status.protocol": "Несовместимый протокол Steam2World",
   "s2w.status.steam_offline": "Запустите Steam и войдите в сеть",
   "s2w.status.steam_error": "Ошибка Steamworks. Подробности в latest.log",
-  "s2w.status.dll": "Проверьте библиотеку Steamworks 1.65 в config/s2w/steam_api64.dll.",
+  "s2w.status.dll": "Не удалось загрузить библиотеку Steam. Проверьте JAR мода и доступ к папке игры.",
   "s2w.status.appid": "В папке игры уже есть другой steam_appid.txt",
   "s2w.status.lobby_error": "Лобби недоступно. Запросите новое приглашение.",
   "s2w.status.relay_error": "Не удалось подключиться через реле Steam",
@@ -70,5 +70,5 @@
   "s2w.invitation": "Приглашение в мир",
   "s2w.invited_by": "%s приглашает вас в мир через Steam. Войти?",
   "s2w.status.platform": "Для Steam2World требуется Windows x64 и 64-разрядная Java.",
-  "s2w.status.app_setup": "Завершите настройку Steam2World по инструкции в README."
+  "s2w.status.app_setup": "Неверный AppID. Запустите Minecraft из лаунчера без параметра s2w.appId."
 }

@@ -51,22 +51,15 @@ public final class NativeSmoke {
 
     public static void main(String[] args) throws Exception {
         Path here = Path.of("").toAbsolutePath();
-        if (!SteamLibrary.testing()) throw new IllegalStateException("Spacewar mode required");
+        if (!NativeSteam.class.getResource("NativeSteam.class").getProtocol().equals("jar"))
+            throw new AssertionError("Packaged test requires the mod jar");
+        if (SteamLibrary.expectedApp() != 480 || System.getProperty("s2w.appId") != null)
+            throw new AssertionError("Expected AppID 480 by default");
         SteamApi api = SteamLibrary.load(here);
-        Path embedded = here.resolve(".s2w").resolve(SteamLibrary.DLL_HASH.substring(0, 16)).resolve("steam_api64.dll");
-        boolean publicJar = Boolean.getBoolean("s2w.qaPublic");
-        Path library = publicJar ? here.resolve(SteamLibrary.LOCAL_LIBRARY) : embedded;
-        String explicit = System.getProperty("s2w.steamApi");
-        if (explicit == null) {
-            if (!NativeSteam.class.getResource("NativeSteam.class").getProtocol().equals("jar"))
-                throw new AssertionError("Packaged test requires the mod jar");
-            SteamLibrary.validate(java.nio.file.Files.readAllBytes(library));
-            if (publicJar && SteamLibrary.class.getResource("/s2w-native/win64/steam_api64.dll") != null)
-                throw new AssertionError("Unexpected native in public release");
-            System.out.println(publicJar ? "PASS public jar loaded the configured DLL" :
-                    "PASS mod jar extracted the verified library");
-        }
-        NativeLibrary dll = NativeLibrary.getInstance(explicit == null ? library.toString() : explicit);
+        Path library = SteamLibrary.libraryPath(here);
+        SteamLibrary.validate(java.nio.file.Files.readAllBytes(library));
+        System.out.println("PASS mod jar extracted the verified library without configuration");
+        NativeLibrary dll = NativeLibrary.getInstance(library.toString());
         for (var method : SteamApi.class.getDeclaredMethods()) dll.getFunction(method.getName());
         try (Memory id = new Memory(136)) {
             id.clear();
@@ -78,6 +71,7 @@ public final class NativeSmoke {
         System.out.println("PASS Steamworks DLL checksum, " + SteamApi.class.getDeclaredMethods().length + " exports and SteamID ABI");
         if (args.length > 0 && args[0].equals("abi")) return;
         try (var steam = NativeSteam.open(here)) {
+            if (java.nio.file.Files.exists(here.resolve("steam_appid.txt"))) throw new AssertionError("AppID hint left behind");
             var status = steam.status();
             if (status.appId() != 480 || !status.loggedOn()) throw new AssertionError("Not online in Spacewar");
             System.out.println("PASS Steam AppID " + status.appId() + ", online");

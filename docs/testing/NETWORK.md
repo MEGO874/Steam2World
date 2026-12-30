@@ -1,6 +1,6 @@
 # Network test report
 
-Minecraft Java 26.4, Java 25, Fabric Loader 0.20.1, Fabric API 0.169.4+26.4. Steamworks 1.65, Windows x64, test AppID 480. Results below come from one Windows machine after a clean build of 0.1.0. All 29 paths matched their expected outcomes. Of these, 25 delivered the complete payload, three timed out while connecting and one timed out after connection.
+Minecraft Java 26.4, Java 25, Fabric Loader 0.20.1, required modules from Fabric API 0.169.4+26.4. Windows x64, bundled Steamworks 1.65, default AppID 480. The lab loaded Steam2World 0.1.1 from the release JAR on one Windows machine. All 29 paths matched their expected outcomes. Of these, 25 delivered the complete payload, three timed out while connecting and one timed out after connection.
 
 ## What ran
 
@@ -39,7 +39,7 @@ The lab uses 2.9 s and 3.2 s initial and established timeouts to bound fault tes
 
 ## Reproduce
 
-Use the test SDK library and Java setup described in the [build instructions](../BUILD.md). Build the optional loopback helper with Rust and the Windows C++ build tools. The helper and all test sources stay outside the mod JAR.
+Follow the [build instructions](../BUILD.md) and sign in to Steam. The release JAR supplies the native library. Build the optional loopback helper with Rust and the Windows C++ build tools. The helper and all test sources stay outside the mod JAR.
 
 ```powershell
 cargo test --locked --release --manifest-path qa/network/Cargo.toml
