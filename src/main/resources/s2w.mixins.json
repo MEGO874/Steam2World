@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "dev.mego.s2w.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ServerConnectionsAccess",
+    "HostPublicationMixin",
+    "HandshakeMixin",
+    "LocalLoginMixin",
+    "ConfigurationMixin",
+    "DisconnectMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.mego.s2w.qa.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["PreviewMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

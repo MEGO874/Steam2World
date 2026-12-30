@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "s2w",
+  "version": "${version}",
+  "name": "Steam2World",
+  "description": "Invite Steam friends into a local Minecraft world over Steam Networking Sockets.",
+  "authors": ["MEGO"],
+  "environment": "client",
+  "entrypoints": { "client": ["dev.mego.s2w.S2wClient"] },
+  "mixins": ["s2w.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabric-api": ">=0.169.4"
+  }
+}

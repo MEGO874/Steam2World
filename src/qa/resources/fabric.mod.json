@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "s2w_qa",
+  "version": "1.0.0",
+  "environment": "client",
+  "mixins": ["s2w-qa.mixins.json"],
+  "entrypoints": { "client": ["dev.mego.s2w.qa.QaClient"] },
+  "depends": { "s2w": "*" }
+}

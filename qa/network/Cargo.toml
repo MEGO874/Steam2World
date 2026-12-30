@@ -1,0 +1,10 @@
+[package]
+name = "s2w-netlab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+boringtun = { version = "=0.7.1", default-features = false }
+rand_core = { version = "0.6", features = ["getrandom"] }
+etherparse = "0.19"
